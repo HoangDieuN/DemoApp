@@ -7,7 +7,7 @@ pipeline {
         stage('Build') {steps {sh 'dotnet build -c Release --no-restore'}}
         stage('Test') {
             steps {
-                sh 'dotnet test -c Release --no-build logger "junit;LogFilePath=TestResults/results.xml"'
+                sh 'dotnet test -c Release --no-build --logger "junit;LogFilePath=TestResults/results.xml"'
             }
             post{
                 always{
