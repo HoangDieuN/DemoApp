@@ -1,6 +1,6 @@
 pipeline {
     agent any
-	trigger { pollSCM('H/5 * * * *') }
+	triggers { pollSCM('H/2 * * * *') }
     stages{
         stage('Checkout') {steps {checkout scm}}
         stage('Restore') {steps {sh 'dotnet restore'}}
