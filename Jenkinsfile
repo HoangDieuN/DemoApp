@@ -1,21 +1,31 @@
 pipeline {
-    agent any
-	triggers { pollSCM('H/2 * * * *') }
-    stages{
-        stage('Checkout') {steps {checkout scm}}
-        stage('Restore') {steps {sh 'dotnet restore'}}
-        stage('Build') {steps {sh 'dotnet build -c Release --no-restore'}}
-        stage('Test') {
-        steps {
-            sh "dotnet test -c Release --no-build --logger 'junit;LogFilePath=TestResults/results.xml'"
+  agent any
+  triggers { pollSCM('H/2 * * * *') }
+  tools { nodejs 'node22' }  
+  stages {
+    stage('Build & Test') {
+      parallel {
+        stage('Backend .NET') {
+          stages {
+            stage('Restore') { steps { sh 'dotnet restore' } }
+            stage('Build')   { steps { sh 'dotnet build -c Release --no-restore' } }
+            stage('Test')    { steps { sh "dotnet test -c Release --no-build --logger 'junit;LogFilePath=${WORKSPACE}/TestResults/results.xml'" } }
+            stage('Publish') { steps { sh 'dotnet publish src/Demo.Api/DemoApp.Api.csproj -c Release -o out' } }
+          }
         }
-        post { always { junit allowEmptyResults: true, testResults: '**/TestResults/*.xml' } }
+        stage('Frontend React') {
+          steps {
+            dir('app') {
+              sh 'npm ci'
+              sh 'npm run build'
+            }
+          }
         }
-        stage('Publish') {steps {sh 'dotnet publish src/Demo.Api/DemoApp.Api.csproj -c Release -o out'}}
-	}
-    post{
-        success {
-            archiveArtifacts artifacts: 'out/**', fingerprint: true
-        }
+      }
     }
+  }
+  post {
+    success { archiveArtifacts artifacts: 'out/**, app/dist/**', fingerprint: true }
+    always  { junit allowEmptyResults: true, testResults: 'TestResults/*.xml' }
+  }
 }
