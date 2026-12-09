@@ -23,6 +23,11 @@ pipeline {
         }
       }
     }
+    stage('Deploy') {
+      steps {
+        sh 'docker compose -p demoapp up -d --build'
+      }
+    }
   }
   post {
     success { archiveArtifacts artifacts: 'out/**, app/dist/**', fingerprint: true }
