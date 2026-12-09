@@ -1,0 +1,44 @@
+services:
+  db: 
+    image: postgres:16-alpine 
+    container_name: demoapp-db
+    environment:
+      - POSTGRES_DB=demoapp
+      - POSTGRES_USER=demoapp
+      - POSTGRES_PASSWORD=demoapp
+    volumes:
+      - demoapp_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo -d demoapp"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+  
+  api: 
+    build: 
+      context: .
+      dockerfile: src/Demo.Api/Dockerfile
+    image: demoapp-api:${BUILD_NUMBER:-latest}
+    container_name: demoapp-api
+    environment:
+      - ConnectionStrings__Default: Host=db;Port=5432;Database=demoapp;Username=demoapp;Password=demoapp
+    ports:
+      - "5000:8080"
+    depends_on:
+      - db:
+          condition: service_healthy
+    restart: ubnless-stopped
+  web:
+    build:
+      context: ./app
+    image: demoapp-web:${BUILD_NUMBER:-latest}
+    container_name: demoapp-web
+    ports: 
+     - "3000:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumns:
+  demoapp_db:

@@ -1,41 +1,64 @@
+using DemoApp.Api.Data;
+using DemoApp.Api.Models;
+using Microsoft.EntityFrameworkCore;
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
+builder.Services.AddDbContext<AppDbContext>(o =>
+    o.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
+// Tự tạo bảng khi khởi động (thử lại vài lần để chờ DB sẵn sàng)
+using (var scope = app.Services.CreateScope())
 {
-    app.MapOpenApi();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    for (var i = 0; i < 10; i++)
+    {
+        try { db.Database.EnsureCreated(); break; }
+        catch when (i < 9) { Thread.Sleep(2000); }
+    }
 }
 
-app.UseHttpsRedirection();
+if (app.Environment.IsDevelopment()) app.MapOpenApi();
 
-var summaries = new[]
-{
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
+var api = app.MapGroup("/api/products");
 
-app.MapGet("/weatherforecast", () =>
+api.MapGet("/", async (AppDbContext db) =>
+    await db.Products.OrderBy(p => p.Id).ToListAsync());
+
+api.MapGet("/{id:int}", async (int id, AppDbContext db) =>
+    await db.Products.FindAsync(id) is { } p ? Results.Ok(p) : Results.NotFound());
+
+api.MapPost("/", async (ProductInput input, AppDbContext db) =>
 {
-    var forecast =  Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
-})
-.WithName("GetWeatherForecast");
+    if (string.IsNullOrWhiteSpace(input.Name)) return Results.BadRequest("Name is required");
+    var p = new Product { Name = input.Name.Trim(), Price = input.Price, Quantity = input.Quantity };
+    db.Products.Add(p);
+    await db.SaveChangesAsync();
+    return Results.Created($"/api/products/{p.Id}", p);
+});
+
+api.MapPut("/{id:int}", async (int id, ProductInput input, AppDbContext db) =>
+{
+    var p = await db.Products.FindAsync(id);
+    if (p is null) return Results.NotFound();
+    if (string.IsNullOrWhiteSpace(input.Name)) return Results.BadRequest("Name is required");
+    p.Name = input.Name.Trim();
+    p.Price = input.Price;
+    p.Quantity = input.Quantity;
+    await db.SaveChangesAsync();
+    return Results.Ok(p);
+});
+
+api.MapDelete("/{id:int}", async (int id, AppDbContext db) =>
+{
+    var p = await db.Products.FindAsync(id);
+    if (p is null) return Results.NotFound();
+    db.Products.Remove(p);
+    await db.SaveChangesAsync();
+    return Results.NoContent();
+});
 
 app.Run();
-
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}
